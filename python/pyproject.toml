@@ -1,0 +1,183 @@
+[build-system]
+requires = ["hatchling==1.32.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "captchakraken"
+version = "5.5.0"
+description = "Captcha-solving engine and CLI: a v2 pointer model for image grids, click and drag puzzles, sliders, distorted text and animated challenges. Hosted API or self-hosted on vLLM."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "Jake Writer" }]
+keywords = [
+  "captcha", "captcha-solver", "recaptcha", "geetest", "turnstile",
+  "yidun", "tencent-captcha", "playwright", "browser-automation", "scraping",
+  "anti-bot", "vllm", "qwen", "computer-vision", "ocr",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Scientific/Engineering :: Image Recognition",
+  "Topic :: Internet :: WWW/HTTP :: Browsers",
+  "Topic :: Software Development :: Testing",
+  "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)",
+  "Typing :: Typed",
+]
+
+# Core = the lightweight CLIENT: CPU element detection + the HTTP planner that
+# talks to a vLLM server (local or remote). This is all you need to SOLVE
+# captchas against an existing endpoint. The heavy serving stack (vllm/torch)
+# is deliberately NOT here — see the `serve` extra.
+# Pinned exactly, never ranged: a dependency changes when we decide it does.
+#
+# EVERY PIN MUST INSTALL ON `requires-python`'s FLOOR, not on the newest
+# interpreter that happens to be on your machine. numpy 2.5.3 was pinned here
+# from a 3.14 box and broke the then-3.10 leg outright — it declares
+# `Requires-Python >=3.12`, so pip could not find it at all.
+#
+# The floor is 3.11 as of 3.0.0, and it moved because the MOUSE moved: `cursory`
+# (and now `myuri`, which installs it) declares `Requires-Python >=3.11` and drags numpy 2.3.x with it, which declares
+# the same. Neither is a pin we could have chosen differently — 2.2.6 was the
+# newest numpy covering 3.10, and cursory does not run there at all. Resolve
+# against the floor before changing any of these, and see TRIBAL_KNOWLEDGE.md.
+dependencies = [
+  "pydantic==2.13.5",
+  "pillow==13.0.0",
+  # 2.3.x rather than 2.2.6 because `cursory` requires `numpy~=2.3.3` and the
+  # old pin was ours. Moved deliberately as part of the major bump.
+  "numpy==2.3.5",
+  # The slide and hold trackers' and the tick-box finder's image arithmetic:
+  # smoothing, morphology, labelling, distance transforms and FFT correlation. 1.17.1 is the newest
+  # release whose Requires-Python (>=3.11) covers the floor; 1.18 needs 3.12.
+  "scipy==1.17.1",
+  # Decodes the first frame of a video passed to `solve` (.mp4, .avi, .webm).
+  # 18.1.1 is the newest release whose wheels (cp311-abi3) install on the
+  # 3.11 floor; 19.x declares `Requires-Python >=3.12`. It has no runtime
+  # dependencies, so it does not constrain numpy. 18.1.0 was withdrawn from
+  # PyPI, and a resolver that honours that cannot install a pin on it.
+  "av==18.1.1",
+  "requests==2.34.2",
+  "python-dotenv==1.2.3",
+  # The mouse and the keyboard: human paths (on `cursory`, which it installs)
+  # and keystroke timing. LGPL-3.0-or-later, used as an ordinary installed
+  # dependency and never vendored or bundled, which is the arrangement the
+  # licence is written for — see NOTICE. Its TypeScript port `@jwriter20/myuri`
+  # is the JS driver's dependency, and the two agree bit for bit on a seed.
+  "myuri==5.1.0",
+  # Pinned exactly although myuri asks only for >=2.1,<3: the path is cursory's,
+  # and the cross-port test pins it against cursory-js 2.1.0.
+  "cursory==2.1.0",
+]
+
+[project.optional-dependencies]
+# Self-hosting: install this to RUN a local vLLM server (the setup script does
+# `pip install "captchakraken[serve]"`). Not needed to call a remote server.
+# torch is the version vllm 0.29.0 itself pins; any other value makes this
+# extra unresolvable rather than merely different.
+# `captchakraken attach`: drive a browser that is already running, over CDP. Playwright's client only; it
+# installs no browser, because the browser is the caller's.
+attach = [
+  "playwright==1.66.0",
+]
+serve = [
+  "vllm==0.29.0",
+  "torch==2.13.0",
+  "transformers==5.17.0",
+  "accelerate==1.15.0",
+  "huggingface_hub==1.30.0",
+]
+# Self-hosting on a GPU older than compute capability 7.5, which the vLLM build has no
+# kernels for: llama.cpp (the pointer_states binary) runs the model there, and this
+# prepares the board and runs the pointer heads. `fetch` first installs torch and
+# torchvision from PyTorch's CPU index, so these pins skip the CUDA libraries.
+serve-llamacpp = [
+  "torch==2.13.0",
+  "torchvision==0.28.0",
+  "transformers==5.17.0",
+  "gguf==0.19.0",
+  "safetensors==0.8.0",
+  "huggingface_hub==1.30.0",
+]
+dev = [
+  # The licensed-model fetch tests raise the Hub's own refusal types.
+  "huggingface_hub==1.30.0",
+  "pytest==9.1.1",
+  "pytest-cov==7.1.0",
+  "mypy==2.3.1",
+  "ruff==0.16.6",
+]
+
+[project.scripts]
+captchakraken = "captchakraken.cli:main"
+
+# vLLM loads general plugins in every process it starts (the API server and each
+# engine core), so the pointer model's architecture is known wherever a
+# checkpoint naming it is loaded. Inert unless vLLM is installed (`serve` extra).
+[project.entry-points."vllm.general_plugins"]
+captchakraken_pointer = "captchakraken.pointer.vllm_plugin:register"
+
+[project.urls]
+Homepage = "https://captchakraken.com"
+Documentation = "https://github.com/CaptchaKraken/CaptchaKraken#readme"
+Source = "https://github.com/CaptchaKraken/CaptchaKraken"
+Issues = "https://github.com/CaptchaKraken/CaptchaKraken/issues"
+Changelog = "https://github.com/CaptchaKraken/CaptchaKraken/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/captchakraken"]
+
+# AGENTS.md lives beside pyproject.toml, not inside the package, so the wheel
+# would not carry it. An agent that only ever sees `site-packages/captchakraken`
+# is exactly the reader it is written for, so it is copied in.
+[tool.hatch.build.targets.wheel.force-include]
+"AGENTS.md" = "captchakraken/AGENTS.md"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+# Coverage is NOT in addopts on purpose: the rule here is to run the failing
+# test rather than the suite, and a threshold measured over one test would fail
+# every time. CI asks for it explicitly.
+[tool.coverage.run]
+source = ["captchakraken"]
+branch = true
+
+[tool.coverage.report]
+precision = 2
+# The floor is the value measured over the suite as it stands, rounded down to a
+# whole percent — not the 90% the spec asks for. A gate that is red the day it
+# lands blocks every pull request and teaches people to route around it; the
+# real distance to 90% is recorded in TRIBAL_KNOWLEDGE.md so it cannot be
+# forgotten. Raise this as coverage rises, never lower it.
+#
+# 53 -> 58: dead code removed (the denominator shrank) plus behaviour tests on
+# the overlay, the checkbox detector, the wait-gate metric, the CLI wire format
+# and the worker protocol. Measured 58.33% on 3.11 and 58.31% on 3.12; the floor
+# is the lower, rounded down.
+fail_under = 69
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = false
+warn_unused_configs = true
+disallow_untyped_defs = false
+check_untyped_defs = false
+ignore_missing_imports = true
+no_implicit_optional = false
+exclude = ["build/", "dist/"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

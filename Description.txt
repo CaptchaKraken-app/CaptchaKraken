@@ -1,0 +1,1 @@
+Install CaptchaKraken - CaptchaKraken — self or cloud hosted captcha solver. Monorepo: TypeScript browser driver (npm: captchakraken) + Python engine (PyPI: captchakraken).

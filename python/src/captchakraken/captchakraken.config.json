@@ -1,0 +1,538 @@
+{
+  "_comment": [
+    "Every URL pattern and selector the solver detects and drives a captcha with.",
+    "",
+    "This file is the default: PageSolver (Python) and CaptchaKraken (JS) load it",
+    "when no other is given. To add your own, write a file of the same shape and",
+    "pass its path (or the parsed object) as `selectors` in PageSolverConfig",
+    "(Python) or CaptchaKrakenConfig (JS). A file of your own may hold only what",
+    "it changes: `custom`, any vendor under `vendors` (it replaces that vendor's",
+    "whole entry), or any list under `generic`; the rest comes from this file.",
+    "",
+    "custom: your own entry, for a captcha the built-in vendors do not know. It",
+    "is detected before every built-in vendor and reported as `unknown`, and its",
+    "submit, text box, refresh and slider controls are tried before the generic",
+    "ones. It must name a `widget`, `challenge` or `checkbox`; `hosts` is optional.",
+    "",
+    "vendors: one entry per vendor, in detection order. Order matters: the driver",
+    "takes the first visible match in table order. `hosts` are URL substrings of",
+    "the vendor's code on the wire; every other field is a list of CSS (or",
+    "Playwright `xpath=`) selectors, except `response`, `checked`, `accepted` and",
+    "`fresh` (one selector each), `banners` ([selector, verdict] pairs),",
+    "`checkbox_sizes` (lists of four limits, null for none) and",
+    "`hold_completes`, `stills_only`, `ordered_clicks` and `decoy_holes`",
+    "(true or false). `note` is for people, not the solver.",
+    "",
+    "generic: the fallbacks tried after every vendor's own. `submit_text` is the",
+    "button text probed for a submit control, in order. `feedback` (CSS only) names the",
+    "verdict messages, such as a \"Please try again\" toast, that the photograph telling",
+    "one board from the next leaves out; every vendor's `banners` are left out too.",
+    "",
+    "Keys starting with `_` are comments. Field reference: `_fields`."
+  ],
+  "_fields": {
+    "hosts": "URL substrings of the vendor's code on the wire. A tripwire, not a detector: the host stays on the wire when a vendor renames its markup (see TRIBAL_KNOWLEDGE.md). BotDetect is self-hosted, so it has none.",
+    "challenge": "On the host page: the open challenge. Detected first.",
+    "checkbox": "On the host page: the checkbox. Detected while `response` is empty and `checked` is not showing.",
+    "checkbox_sizes": "The sizes the vendor draws its checkbox frame at, each [min width, max width, min height, max height] in CSS px before any transform; null is no limit. A frame `checkbox` matches at any other size (a badge, a hidden or challenge frame) is not the checkbox. Unset, any size is taken.",
+    "enclave": "On the host page: a frame the vendor draws its other frames inside. Every host-page selector also reads the inside of a visible one.",
+    "widget": "On the host page: inline widget shapes, detected last. Iframe selectors go first; a class that lives inside the frame document (.CheckboxCaptcha, .mtcap) only ever matches an inline embed.",
+    "response": "On the host page: the field the vendor fills on success. Read first and unconditionally, because hCaptcha's overlay hides the anchor.",
+    "checked": "Inside the checkbox frame: the box shows accepted. Demo pages do not always fill `response`.",
+    "box": "Inside the checkbox frame: the box itself, clicked from the DOM. A vendor without one is found on a photograph. An in-page checkbox that names one is a button with no tick box to find, and is clicked where it is.",
+    "busy": "On the host page: the checkbox is still working on a click, or on its own. It is waited out, never clicked again.",
+    "accepted": "On the host page, or inside the vendor's challenge frame: the vendor painted its success state. Visibility is part of the test (see TRIBAL_KNOWLEDGE.md).",
+    "fresh": "Inside the challenge frame: a new round has painted, with text.",
+    "images": "Inside the challenge frame: the pictures a board is made of; the driver waits for each to have painted.",
+    "tiles": "Inside the challenge frame: the tiles of the board's grid, in reading order. Where each one is placed is read from the DOM, to click it and to watch it reload.",
+    "submit": "Inside the widget: the vendor's own submit control, tried after the generic text probes.",
+    "banners": "Inside the challenge frame: verdict banners and what each means.",
+    "blocked": "Inside the challenge frame: the vendor refusing to serve this client at all. Nothing after it can succeed.",
+    "passive": "On the host page: the vendor's frames that are never interactive, so a page showing only these has no widget.",
+    "text_input": "Inside the widget, and its enclosing fieldset/form: the answer box of a typed captcha.",
+    "slider_handle": "Inside the widget: the knob a slide must start on; a drag from the piece moves nothing.",
+    "board": "Inside the widget's frame or a frame nested in it: the element that is the board itself, when the widget frame pads it. The shot is this element, so the model sees the crop it was trained on.",
+    "bar": "Beside the widget (a sibling of it, or of its parent): a strip the vendor draws outside the widget element that every board carries, such as Yidun's prompt and slider bar. The shot takes it in, so the model sees what it was trained on.",
+    "piece": "Inside the widget: the piece, measured to steer the slide and dragged directly when there is no track.",
+    "band": "Inside the widget: picture strips a slide rolls by their background, such as DingXiang's restore bands. Which strip rolls, and how far per handle pixel, are dealt per board and cannot be seen in the picture (see TRIBAL_KNOWLEDGE.md), so each strip's background offset is read while the handle moves, and the slide stops when the strip that rolls has rolled as far as the answer's two points are apart.",
+    "refresh": "Inside the widget: the control that deals a new puzzle, pressed when the model answers `refresh`.",
+    "hold_completes": "A press-and-hold that completes on its own once full, and resets when let go before it has: the fill reaching the answer's `to` is not a release, and the hold lasts until the widget says it is done.",
+    "stills_only": "Every board this vendor deals is a still: none has ever been seen to animate, live or in training. The driver asks such a board at once instead of first filming it for the animation floor (4s a board); a still answer that fails still earns the recording on the next round. Unset, a vendor is filmed before it is asked.",
+    "ordered_clicks": "Some of this vendor's click puzzles ask for an order (\"click these in turn\"), and the model lists those targets in that order. Unset, a click's targets are a selection, pressed nearest the pointer first.",
+    "decoy_holes": "A slide board has holes the piece was not cut from (GeeTest deals two). The answer's hole is checked against the piece's own picture before the handle is taken there. Unset, the answer's target is used as given."
+  },
+  "custom": null,
+  "vendors": {
+    "recaptcha": {
+      "note": "An Enterprise sitekey serves the same widget from /recaptcha/enterprise/ instead of /recaptcha/api2/.",
+      "hosts": [
+        "google.com/recaptcha",
+        "recaptcha.net"
+      ],
+      "challenge": [
+        "iframe[src*=\"recaptcha/api2/bframe\"]",
+        "iframe[src*=\"recaptcha/enterprise/bframe\"]"
+      ],
+      "checkbox": [
+        "iframe[src*=\"recaptcha/api2/anchor\"]:not([src*=\"size=invisible\"])",
+        "iframe[src*=\"recaptcha/enterprise/anchor\"]:not([src*=\"size=invisible\"])"
+      ],
+      "checkbox_sizes": [[258, 320, 70, 90], [148, 180, 130, 158]],
+      "response": "[name=\"g-recaptcha-response\"]",
+      "checked": ".recaptcha-checkbox-checked",
+      "box": [
+        "#recaptcha-anchor"
+      ],
+      "fresh": ".rc-imageselect-instructions, #rc-imageselect",
+      "tiles": [
+        "td.rc-imageselect-tile"
+      ],
+      "submit": [
+        "#recaptcha-verify-button"
+      ],
+      "banners": [
+        [
+          ".rc-imageselect-error-select-more",
+          "select-more"
+        ],
+        [
+          ".rc-imageselect-error-dynamic-more",
+          "dynamic-more"
+        ],
+        [
+          ".rc-imageselect-incorrect-response",
+          "rejected"
+        ]
+      ],
+      "blocked": [
+        ".rc-doscaptcha-header-text"
+      ],
+      "passive": [
+        "iframe[src*=\"size=invisible\"]"
+      ],
+      "refresh": [
+        "#recaptcha-reload-button"
+      ]
+    },
+    "hcaptcha": {
+      "note": "Keyed on the `hcaptcha` substring, not the apex host: challenges are served off newassets.hcaptcha.com. secure-api.js draws every frame inside a full-viewport enclave, one per render, and only a visible one holds an open challenge.",
+      "hosts": [
+        "hcaptcha.com"
+      ],
+      "challenge": [
+        "iframe[src*=\"hcaptcha\"][src*=\"frame=challenge\"]"
+      ],
+      "checkbox": [
+        "iframe[src*=\"hcaptcha\"][src*=\"frame=checkbox\"]:not([src*=\"frame=checkbox-invisible\"])"
+      ],
+      "enclave": [
+        "iframe[src*=\"hcaptcha\"][src*=\"frame=enclave\"]"
+      ],
+      "checkbox_sizes": [[258, 320, 68, 86], [142, 174, 124, 152]],
+      "response": "[name=\"h-captcha-response\"]",
+      "checked": "#checkbox[aria-checked=\"true\"]",
+      "box": [
+        "#checkbox"
+      ],
+      "fresh": ".prompt-text",
+      "images": [
+        ".task-image .image",
+        ".task .image",
+        ".challenge-example img",
+        ".image-wrapper img"
+      ],
+      "submit": [
+        ".button-submit"
+      ],
+      "passive": [
+        "iframe[src*=\"hcaptcha\"][src*=\"frame=enclave\"]",
+        "iframe[src*=\"hcaptcha\"][src*=\"frame=checkbox-invisible\"]"
+      ],
+      "refresh": [
+        ".refresh.button"
+      ]
+    },
+    "turnstile": {
+      "hosts": [
+        "challenges.cloudflare.com"
+      ],
+      "checkbox": [
+        "iframe[src*=\"challenges.cloudflare.com\"]",
+        ".cf-turnstile"
+      ],
+      "checkbox_sizes": [[258, null, 55, 75], [120, 165, 110, 150]],
+      "response": "[name=\"cf-turnstile-response\"]"
+    },
+    "geetest": {
+      "ordered_clicks": true,
+      "decoy_holes": true,
+      "note": "v4's \"Click to verify\" bar opens the puzzle. Its container wears `geetest_freeze_wait` while the puzzle is open (`geetest_boxShow` only until a first wrong answer, after which the box stays up dealing a new one) and `geetest_success` once passed, so the checkbox matches only a bar that has not been clicked yet.",
+      "hosts": [
+        "geetest.com"
+      ],
+      "checkbox": [
+        ".geetest_captcha:not(.geetest_boxShow):not(.geetest_freeze_wait):not(.geetest_success):not(.geetest_lock_success) .geetest_btn_click"
+      ],
+      "widget": [
+        ".geetest_box",
+        ".geetest_panel_box",
+        ".geetest_popup_window",
+        ".geetest_widget"
+      ],
+      "box": [
+        ".geetest_btn_click"
+      ],
+      "accepted": ".geetest_result_tips.geetest_success, .geetest_captcha.geetest_success, .geetest_captcha.geetest_lock_success",
+      "submit": [
+        ".geetest_submit"
+      ],
+      "slider_handle": [
+        ".geetest_slider_button",
+        ".geetest_btn",
+        ".geetest_slider .geetest_arrow"
+      ],
+      "piece": [
+        ".geetest_slice"
+      ],
+      "refresh": [
+        ".geetest_refresh",
+        ".geetest_refresh_1"
+      ]
+    },
+    "tencent": {
+      "ordered_clicks": true,
+      "note": "Both in-page and iframe shapes stay (Tencent moved in-host on 2026-08-11; see TRIBAL_KNOWLEDGE.md), and the iframe id is prefix-anchored: `[id*=tcaptcha]` also matched MTCaptcha's iframe and hid that `.mtcap` matched nothing.",
+      "stills_only": true,
+      "hosts": [
+        "captcha.gtimg.com",
+        "captcha.qcloud.com"
+      ],
+      "widget": [
+        "#tcaptcha_transform_dy",
+        "#tCaptchaDyContent",
+        ".tencent-captcha-dy__content",
+        "iframe#tcaptcha_iframe_dy",
+        "iframe[id^=\"tcaptcha\"]",
+        "iframe[src*=\"captcha.gtimg.com\"]",
+        "iframe[src*=\"captcha.qq.com\"]"
+      ],
+      "slider_handle": [
+        ".tencent-captcha-dy__slider-block",
+        "#tcaptcha_drag_thumb",
+        ".tc-slider-normal",
+        "[id*=slideBlock]"
+      ],
+      "piece": [
+        ".tencent-captcha-dy__fg-item"
+      ],
+      "refresh": [
+        ".tencent-captcha-dy__footer-icon--refresh"
+      ]
+    },
+    "yidun": {
+      "ordered_clicks": true,
+      "stills_only": true,
+      "hosts": [
+        "dun.163.com",
+        "cstaticdun.126.net",
+        "necaptcha.nosdn.127.net"
+      ],
+      "widget": [
+        ".yidun_panel",
+        ".yidun"
+      ],
+      "slider_handle": [
+        ".yidun_slider",
+        ".yidun_jigsaw"
+      ],
+      "bar": [
+        ".yidun_control"
+      ],
+      "piece": [
+        ".yidun_jigsaw"
+      ],
+      "refresh": [
+        ".yidun_refresh"
+      ]
+    },
+    "yandex": {
+      "stills_only": true,
+      "hosts": [
+        "smartcaptcha.yandexcloud.net"
+      ],
+      "widget": [
+        "iframe[src*=\"smartcaptcha.yandexcloud.net/advanced\"]",
+        "iframe[src*=\"smartcaptcha.yandexcloud.net\"]",
+        ".CheckboxCaptcha"
+      ],
+      "text_input": [
+        ".AdvancedCaptcha-Input input",
+        "input.Textinput-Control",
+        "input[name=\"rep\"]"
+      ],
+      "board": [
+        ".Captcha-ModalContent"
+      ]
+    },
+    "lemin": {
+      "stills_only": true,
+      "hosts": [
+        "leminnow.com"
+      ],
+      "widget": [
+        "#lemin-cropped-captcha",
+        ".lemin-captcha-popup"
+      ],
+      "slider_handle": [
+        ".lemin-slider-handle",
+        "#lemin-cropped-captcha .slider"
+      ],
+      "piece": [
+        ".lemin-cropped-puzzle-piece",
+        "#lemin-cropped-captcha canvas + canvas"
+      ]
+    },
+    "prosopo": {
+      "stills_only": true,
+      "hosts": [
+        "prosopo.io"
+      ],
+      "widget": [
+        ".prosopo-modalInner",
+        "[role=\"dialog\"][aria-label=\"Image challenge\"] div:has(img)",
+        ".procaptcha-checkbox"
+      ]
+    },
+    "mtcaptcha": {
+      "stills_only": true,
+      "hosts": [
+        "mtcaptcha.com"
+      ],
+      "widget": [
+        "iframe[src*=\"service.mtcaptcha.com\"]",
+        "iframe[id^=\"mtcaptcha-iframe\"]",
+        ".mtcaptcha",
+        ".mtcap"
+      ],
+      "text_input": [
+        "input.mtcap-inputtext",
+        ".mtcap input[type=text]"
+      ],
+      "refresh": [
+        ".mtcap-refresh"
+      ],
+      "response": "[name=\"mtcaptcha-verifiedtoken\"]"
+    },
+    "botdetect": {
+      "stills_only": true,
+      "hosts": [],
+      "widget": [
+        ".BDC_CaptchaDiv"
+      ],
+      "text_input": [
+        "input[id*=captchaCode]",
+        "input#captchaCode",
+        "input[id*=validateCaptcha]",
+        ".BDC_CaptchaDiv input[type=text]"
+      ],
+      "submit": [
+        "input#validateCaptchaButton",
+        "input[type=submit][id*=\"validateCaptcha\" i]",
+        "button[id*=\"validateCaptcha\" i]"
+      ],
+      "refresh": [
+        "a[id*=\"ReloadLink\"]",
+        ".BDC_ReloadIcon"
+      ]
+    },
+    "human": {
+      "note": "The press-and-hold widget. Found by its host-page container whether the button is drawn inline or in the vendor's iframe inside it: the hold is performed on a photograph of the container, so it never needs the frame's DOM.",
+      "stills_only": true,
+      "hosts": [],
+      "widget": [
+        "#px-captcha"
+      ],
+      "hold_completes": true
+    },
+    "awswaf": {
+      "note": "The card is drawn in an open shadow root, which the locator engine pierces; its Confirm is found by the text probe.",
+      "stills_only": true,
+      "hosts": [
+        "awswaf.com"
+      ],
+      "widget": [
+        ".amzn-captcha-modal"
+      ]
+    },
+    "captchafox": {
+      "note": "The puzzle opens in a modal over the \"I am human\" box, which stays on screen, so the modal is a challenge: a widget would be outranked by the box and the box clicked again.",
+      "stills_only": true,
+      "hosts": [
+        "captchafox.com"
+      ],
+      "challenge": [
+        ".cf-modal__challenge"
+      ],
+      "checkbox": [
+        "div[id^=\"cf-widget-\"]"
+      ],
+      "response": "[name=\"cf-captcha-response\"]",
+      "slider_handle": [
+        ".cf-slider__button"
+      ]
+    },
+    "dingxiang": {
+      "ordered_clicks": true,
+      "note": "Every mode opens the same popup card. The trigger bar under it has no box to tick and is not a widget.",
+      "stills_only": true,
+      "hosts": [
+        "cdn.dingxiang-inc.com/ctu-group/captcha",
+        "cap.dingxiang-inc.com"
+      ],
+      "widget": [
+        ".dx_captcha_oneclick_one-step"
+      ],
+      "slider_handle": [
+        ".dx_captcha_basic_slider",
+        ".dx_captcha_rotate_slider"
+      ],
+      "band": [
+        ".dx_captcha_basic_pic .upper",
+        ".dx_captcha_basic_pic .lower"
+      ]
+    },
+    "funcaptcha": {
+      "note": "The host page carries the outer frame (iframe.arkoselabs.com/<key>/index.html) and the game is two frames inside it; the game frame's own path is listed so a page that frames the game directly is found too.",
+      "stills_only": true,
+      "hosts": [
+        "arkoselabs.com"
+      ],
+      "widget": [
+        "iframe[src*=\"arkoselabs.com\"]",
+        "iframe[src*=\"ec-game-core/game-core\"]"
+      ],
+      "hold_completes": true
+    },
+    "proton": {
+      "note": "Proton frames its own captcha at /core/v4/captcha, on account-api.proton.me or under the app's own /api/.",
+      "stills_only": true,
+      "hosts": [
+        "/core/v4/captcha"
+      ],
+      "widget": [
+        "iframe[src*=\"/core/v4/captcha\"]"
+      ],
+      "board": [
+        ".protonCaptchaContainer"
+      ]
+    },
+    "datadome": {
+      "note": "The interstitial is one full-viewport iframe served from geo.captcha-delivery.com/captcha/, so it is the challenge itself, with no checkbox. Its visual mode is a slide-to-the-end bar; the handle is `.slider` inside `.sliderContainer`, and a pass reloads the host page. A refused session gets a 'You have been blocked' page in the same frame, under the same URL.",
+      "stills_only": true,
+      "hosts": [
+        "captcha-delivery.com"
+      ],
+      "challenge": [
+        "iframe[src*=\"captcha-delivery.com/captcha\"]"
+      ],
+      "blocked": [
+        "body.dd-response-page--hard-block .captcha__human__title"
+      ],
+      "slider_handle": [
+        ".sliderContainer .slider"
+      ],
+      "refresh": [
+        "#captcha__reload__button"
+      ],
+      "accepted": ".sliderContainer.slider-success .slider"
+    },
+    "cybersiara": {
+      "note": "SiaraShield draws its challenge inline on the host page: a modal (`#myModal .pluginPopups`) holding a looping GIF of four letters read out of noise, `#Input_Captcha` and a refresh. It checks the answer itself once the fourth letter is typed (measured live 2026-11-14: a wrong answer clears the box and deals a new GIF), so it has no submit control. The host's own `.CaptchaSubmit` opens the modal, so it is never pressed for an answer.",
+      "hosts": [
+        "mycybersiara.com"
+      ],
+      "widget": [
+        "#myModal .pluginPopups:has(#Img_Original)",
+        ".pluginPopups:has(img.cy-sa-si-main-img)"
+      ],
+      "text_input": [
+        "#Input_Captcha",
+        ".cy-sa-page-2 input.Uinput"
+      ],
+      "refresh": [
+        "#a_Refresh",
+        ".pluginPopups a.ref_icon"
+      ]
+    },
+    "altcha": {
+      "note": "ALTCHA is self-hosted, so it has no host. Its hidden field is filled when the proof of work ends, before a code challenge is even shown, so it is not a `response`: `data-state` is the only honest done signal. v3 draws the code challenge in a popover on the page body, v2 inside the widget.",
+      "stills_only": true,
+      "hosts": [],
+      "challenge": [
+        ".altcha-code-challenge"
+      ],
+      "checkbox": [
+        ".altcha:not([data-state=\"verified\"]) input[type=\"checkbox\"]"
+      ],
+      "box": [
+        ".altcha input[type=\"checkbox\"]"
+      ],
+      "busy": [
+        ".altcha[data-state=\"verifying\"]"
+      ],
+      "accepted": ".altcha[data-state=\"verified\"]",
+      "text_input": [
+        "input.altcha-input",
+        "input.altcha-code-challenge-input"
+      ],
+      "submit": [
+        ".altcha-code-challenge-buttons button[type=\"submit\"]"
+      ],
+      "refresh": [
+        ".altcha-code-challenge-row button:last-of-type",
+        "button.altcha-code-challenge-reload"
+      ]
+    },
+    "unknown": {
+      "ordered_clicks": true,
+      "hosts": []
+    }
+  },
+  "generic": {
+    "submit_text": [
+      "verify",
+      "next",
+      "submit",
+      "skip",
+      "confirm"
+    ],
+    "text_input": [
+      "input[name*=\"captcha\" i]",
+      "input[id*=\"captcha\" i]",
+      "input[aria-label*=\"captcha\" i]",
+      "input[placeholder*=\"code\" i]",
+      "input[autocomplete=\"off\"][type=text]",
+      "input[type=text]",
+      "input:not([type])",
+      "input[type=tel]",
+      "textarea"
+    ],
+    "slider_handle": [
+      "[role=\"slider\"]",
+      "[aria-valuenow]",
+      "[class*=\"slider\"][class*=\"btn\"]",
+      "[class*=\"slider\"][class*=\"button\"]",
+      "[class*=\"slide\"][class*=\"handle\"]",
+      "[class*=\"drag\"][class*=\"thumb\"]"
+    ],
+    "piece": [
+      "[class*=\"puzzle\"][class*=\"piece\"]",
+      "[class*=\"jigsaw\"]"
+    ],
+    "feedback": [
+      "[role=\"alert\"]",
+      "[class*=\"toast\" i]",
+      "[id*=\"toast\" i]"
+    ]
+  }
+}
